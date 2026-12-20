@@ -74,3 +74,5 @@ For S3, use an EC2 IAM role or local AWS credentials/environment variables. Neve
 - `POST /api/tasks/:id/claim`
 - `PATCH /api/tasks/:id/status`
 - `GET /api/dashboard/ngo|donor|volunteer`
+
+`POST /api/donations` requires an `Idempotency-Key` header containing a UUID. Repeating the same key and pledge returns the original pledge instead of creating a duplicate; reusing the key with a different pledge returns `409 Conflict`.

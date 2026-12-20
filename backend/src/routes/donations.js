@@ -7,15 +7,56 @@ const router = express.Router();
 
 router.post('/', protect, authorize('donor'), async (req, res, next) => {
   try {
-    const { campaignId, itemName, quantity } = req.body;
-    if (!mongoose.isValidObjectId(campaignId) || !itemName || !Number.isInteger(Number(quantity)) || Number(quantity) < 1) {
+    const idempotencyKey = req.get('Idempotency-Key')?.trim();
+    if (!idempotencyKey || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+      return res.status(400).json({ message: 'A valid Idempotency-Key UUID header is required' });
+    }
+
+    const { campaignId, itemName, quantity } = req.body || {};
+    const normalizedItemName = typeof itemName === 'string' ? itemName.trim() : '';
+    const pledgeQuantity = Number(quantity);
+    if (!mongoose.isValidObjectId(campaignId) || !normalizedItemName || !Number.isSafeInteger(pledgeQuantity) || pledgeQuantity < 1) {
       return res.status(400).json({ message: 'Valid campaign, item and quantity are required' });
     }
+
+    const matchesPledge = donation =>
+      String(donation.campaignId) === String(campaignId) &&
+      donation.itemName.toLowerCase() === normalizedItemName.toLowerCase() &&
+      donation.quantity === pledgeQuantity;
+    const populatePledge = donation => donation.populate([
+      { path: 'campaignId', select: 'title location' },
+      { path: 'donorId', select: 'name email location' }
+    ]);
+
+    const previousPledge = await Donation.findOne({ donorId: req.user._id, idempotencyKey });
+    if (previousPledge) {
+      if (!matchesPledge(previousPledge)) return res.status(409).json({ message: 'This Idempotency-Key was already used for a different pledge' });
+      return res.status(200).json(await populatePledge(previousPledge));
+    }
+
     const campaign = await Campaign.findById(campaignId);
     if (!campaign || campaign.status !== 'active') return res.status(404).json({ message: 'Active campaign not found' });
-    if (!campaign.requirements.some(r => r.itemName.toLowerCase() === itemName.toLowerCase())) return res.status(400).json({ message: 'This item is not required by the campaign' });
-    const donation = await Donation.create({ campaignId, donorId: req.user._id, itemName, quantity: Number(quantity) });
-    res.status(201).json(await donation.populate([{ path: 'campaignId', select: 'title location' }, { path: 'donorId', select: 'name email location' }]));
+    if (!campaign.requirements.some(r => r.itemName.toLowerCase() === normalizedItemName.toLowerCase())) return res.status(400).json({ message: 'This item is not required by the campaign' });
+
+    let donation;
+    let replayed = false;
+    try {
+      donation = await Donation.create({
+        campaignId,
+        donorId: req.user._id,
+        idempotencyKey,
+        itemName: normalizedItemName,
+        quantity: pledgeQuantity
+      });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      donation = await Donation.findOne({ donorId: req.user._id, idempotencyKey });
+      if (!donation) throw error;
+      if (!matchesPledge(donation)) return res.status(409).json({ message: 'This Idempotency-Key was already used for a different pledge' });
+      replayed = true;
+    }
+
+    res.status(replayed ? 200 : 201).json(await populatePledge(donation));
   } catch (error) { next(error); }
 });
 

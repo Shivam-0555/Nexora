@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import axios from 'axios'
 import { motion } from 'framer-motion'
 import { ArrowRight, HeartHandshake, Home, LogIn, LogOut, MapPin, Menu, PackageCheck, Search, Shirt, ShieldCheck, Snowflake, Truck, UserPlus, Users, X } from 'lucide-react'
@@ -9,7 +9,20 @@ const api = axios.create({ baseURL: API })
 const AuthContext = createContext(null)
 
 function AuthProvider({ children }) {
-  const [user,setUser] = useState(() => JSON.parse(localStorage.getItem('winteraid_user') || 'null'))
+  const [user,setUser] = useState(() => {
+    const savedToken = localStorage.getItem('winteraid_token')
+    const savedUser = localStorage.getItem('winteraid_user')
+    if (!savedToken || !savedUser) {
+      localStorage.removeItem('winteraid_token')
+      localStorage.removeItem('winteraid_user')
+      return null
+    }
+    try { return JSON.parse(savedUser) } catch {
+      localStorage.removeItem('winteraid_token')
+      localStorage.removeItem('winteraid_user')
+      return null
+    }
+  })
   const [token,setToken] = useState(() => localStorage.getItem('winteraid_token'))
   useEffect(() => { api.defaults.headers.common.Authorization = token ? `Bearer ${token}` : '' }, [token])
   const login = data => { localStorage.setItem('winteraid_token',data.token); localStorage.setItem('winteraid_user',JSON.stringify(data.user)); setToken(data.token); setUser(data.user) }
@@ -59,23 +72,24 @@ function Footer() {
 function Campaigns() {
   const [campaigns,setCampaigns]=useState([]); const [search,setSearch]=useState(''); const [location,setLocation]=useState(''); const [item,setItem]=useState('')
   const load=()=>api.get('/campaigns',{params:{search,location,item}}).then(r=>setCampaigns(r.data)).catch(()=>setCampaigns([]))
-  useEffect(load,[])
+  useEffect(()=>{api.get('/campaigns').then(r=>setCampaigns(r.data)).catch(()=>setCampaigns([]))},[])
   return <main className="page"><div className="page-header"><span>COMMUNITY RELIEF</span><h1>Explore campaigns</h1><p>Find a winter-relief effort near you and pledge exactly what is needed.</p></div><div className="filters"><label><Search size={17}/><input placeholder="Search campaign" value={search} onChange={e=>setSearch(e.target.value)}/></label><label><MapPin size={17}/><input placeholder="Location" value={location} onChange={e=>setLocation(e.target.value)}/></label><select value={item} onChange={e=>setItem(e.target.value)}><option value="">All items</option><option>Blankets</option><option>Jackets</option><option>Sweaters</option><option>Socks</option></select><button className="btn-primary" onClick={load}>Apply</button></div><div className="card-grid">{campaigns.map(c=><CampaignCard key={c._id} campaign={c}/>)}{!campaigns.length&&<div className="empty-card">No campaigns match these filters.</div>}</div></main>
 }
 
 function CampaignDetails() {
-  const {id}=useParams(); const {user}=useAuth(); const navigate=useNavigate()
-  const [campaign,setCampaign]=useState(null); const [itemName,setItemName]=useState(''); const [quantity,setQuantity]=useState(1); const [message,setMessage]=useState('')
+  const {id}=useParams(); const {user,logout}=useAuth(); const navigate=useNavigate()
+  const [campaign,setCampaign]=useState(null); const [itemName,setItemName]=useState(''); const [quantity,setQuantity]=useState(1); const [message,setMessage]=useState(null)
+  const [submitting,setSubmitting]=useState(false); const submittingRef=useRef(false); const idempotencyKeyRef=useRef(null)
   useEffect(()=>{api.get(`/campaigns/${id}`).then(r=>{setCampaign(r.data);setItemName(r.data.requirements?.[0]?.itemName||'')}).catch(()=>setCampaign(null))},[id])
-  const pledge=async e=>{e.preventDefault();try{await api.post('/donations',{campaignId:id,itemName,quantity:Number(quantity)});setMessage('Your pledge has been submitted successfully.')}catch(err){setMessage(err.response?.data?.message||'Unable to submit pledge')}}
+  const pledge=async e=>{e.preventDefault();if(submittingRef.current)return;submittingRef.current=true;setSubmitting(true);setMessage(null);const pledgeData={campaignId:id,itemName,quantity:Number(quantity)};try{const previousAttempt=idempotencyKeyRef.current;const isRetry=previousAttempt&&previousAttempt.campaignId===pledgeData.campaignId&&previousAttempt.itemName===pledgeData.itemName&&previousAttempt.quantity===pledgeData.quantity;const idempotencyKey=isRetry?previousAttempt.key:window.crypto.randomUUID();idempotencyKeyRef.current={...pledgeData,key:idempotencyKey};await api.post('/donations',pledgeData,{headers:{'Idempotency-Key':idempotencyKey}});idempotencyKeyRef.current=null;setMessage({text:'Your pledge has been submitted successfully.',error:false})}catch(err){const requiresLogin=err.response?.status===401;if(requiresLogin)logout();setMessage({text:requiresLogin?'Your session has expired. Please log in again.':err.response?.data?.message||'Unable to submit pledge',error:true})}finally{submittingRef.current=false;setSubmitting(false)}}
   if(!campaign)return <main className="page"><div className="empty-card">Campaign not found.</div></main>
-  return <main className="detail-page"><div className="detail-hero">{campaign.image?<img src={campaign.image} alt=""/>:<div className="image-fallback detail-fallback"><Shirt size={64}/></div>}<div className="detail-overlay"><span className="status-pill">Active campaign</span><h1>{campaign.title}</h1><p><MapPin size={16}/> {campaign.location}</p></div></div><div className="detail-layout"><div><span className="kicker">ABOUT THIS CAMPAIGN</span><h2 className="campaign-description">{campaign.description}</h2><div className="requirements"><h3>Items needed</h3>{campaign.requirements.map(r=>{const received=campaign.received?.[r.itemName]||0;const pct=Math.min(100,Math.round(received/r.quantity*100));return <div className="requirement" key={r.itemName}><div><b>{r.itemName}</b><span>{received} received of {r.quantity}</span></div><div className="progress"><span style={{width:`${pct}%`}}/></div></div>})}</div></div><aside className="pledge-box"><h3>Pledge winter essentials</h3>{message&&<div className="notice">{message}</div>}<form onSubmit={pledge}><label>Item<select value={itemName} onChange={e=>setItemName(e.target.value)}>{campaign.requirements.map(r=><option key={r.itemName}>{r.itemName}</option>)}</select></label><label>Quantity<input type="number" min="1" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>{user?.role==='donor'?<button className="btn-primary full">Submit pledge</button>:user?<button className="btn-primary full" type="button" disabled>Donors only</button>:<button className="btn-primary full" type="button" onClick={()=>navigate('/login')}>Log in to pledge</button>}</form></aside></div></main>
+  return <main className="detail-page"><div className="detail-hero">{campaign.image?<img src={campaign.image} alt=""/>:<div className="image-fallback detail-fallback"><Shirt size={64}/></div>}<div className="detail-overlay"><span className="status-pill">Active campaign</span><h1>{campaign.title}</h1><p><MapPin size={16}/> {campaign.location}</p></div></div><div className="detail-layout"><div><span className="kicker">ABOUT THIS CAMPAIGN</span><h2 className="campaign-description">{campaign.description}</h2><div className="requirements"><h3>Items needed</h3>{campaign.requirements.map(r=>{const received=campaign.received?.[r.itemName]||0;const pct=Math.min(100,Math.round(received/r.quantity*100));return <div className="requirement" key={r.itemName}><div><b>{r.itemName}</b><span>{received} received of {r.quantity}</span></div><div className="progress"><span style={{width:`${pct}%`}}/></div></div>})}</div></div><aside className="pledge-box"><h3>Pledge winter essentials</h3>{message&&<div className={`notice ${message.error?'error':''}`}>{message.text}</div>}<form onSubmit={pledge}><label>Item<select value={itemName} disabled={submitting} onChange={e=>setItemName(e.target.value)}>{campaign.requirements.map(r=><option key={r.itemName}>{r.itemName}</option>)}</select></label><label>Quantity<input type="number" min="1" value={quantity} disabled={submitting} onChange={e=>setQuantity(e.target.value)}/></label>{user?.role==='donor'?<button className="btn-primary full" disabled={submitting}>{submitting?'Submitting...':'Submit pledge'}</button>:user?<button className="btn-primary full" type="button" disabled>Donors only</button>:<button className="btn-primary full" type="button" onClick={()=>navigate('/login',{state:{from:`/campaigns/${id}`}})}>Log in to pledge</button>}</form></aside></div></main>
 }
 
 function AuthPage({mode}) {
-  const {login}=useAuth(); const navigate=useNavigate(); const params=new URLSearchParams(window.location.search)
+  const {login}=useAuth(); const navigate=useNavigate(); const location=useLocation(); const params=new URLSearchParams(window.location.search)
   const [form,setForm]=useState({name:'',email:'',password:'',role:params.get('role')||'donor',phone:'',location:''}); const [error,setError]=useState('')
-  const submit=async e=>{e.preventDefault();setError('');try{const r=mode==='login'?await api.post('/auth/login',{email:form.email,password:form.password}):await api.post('/auth/register',form);login(r.data);navigate('/dashboard')}catch(err){setError(err.response?.data?.message||'Unable to continue')}}
+  const submit=async e=>{e.preventDefault();setError('');try{const r=mode==='login'?await api.post('/auth/login',{email:form.email,password:form.password}):await api.post('/auth/register',form);login(r.data);navigate(mode==='login'&&location.state?.from?location.state.from:'/dashboard')}catch(err){setError(err.response?.data?.message||'Unable to continue')}}
   return <main className="auth-page"><div className="auth-art"><div><b className="brand-light"><Snowflake size={18}/> WinterAid</b><blockquote>“Warmth becomes meaningful when it is shared.”</blockquote></div></div><div className="auth-form-wrap"><form className="auth-form" onSubmit={submit}><span className="kicker">{mode==='login'? 'WELCOME BACK':'JOIN THE COMMUNITY'}</span><h1>{mode==='login'? 'Log in to WinterAid':'Create your account'}</h1>{error&&<div className="notice error">{error}</div>}<div className="field"><label>Email address</label><input type="email" required value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></div><div className="field"><label>Password</label><input type="password" required value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></div>{mode==='register'&&<><div className="field"><label>Full name</label><input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div><div className="role-options">{['ngo','donor','volunteer'].map(role=><button type="button" className={form.role===role?'selected':''} onClick={()=>setForm({...form,role})} key={role}>{role}</button>)}</div><div className="field"><label>Location</label><input value={form.location} onChange={e=>setForm({...form,location:e.target.value})}/></div></>}<button className="btn-primary full">{mode==='login'?'Log in':'Create account'}</button><p className="auth-switch">{mode==='login'?<>New to WinterAid? <Link to="/register">Create account</Link></>:<>Already have an account? <Link to="/login">Log in</Link></>}</p></form></div></main>
 }
 
