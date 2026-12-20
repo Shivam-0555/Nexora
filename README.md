@@ -1,5 +1,3 @@
-
-
 # Nexora
 
 Nexora is a donation platform that connects donors with NGOs through campaigns.
