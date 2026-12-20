@@ -13,7 +13,7 @@ const signToken = id => jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '7
 router.post('/register', upload.single('profileImage'), async (req, res, next) => {
   try {
     const { name, email, password, role, phone, location } = req.body;
-    if (!name || !email || !password || !role) return res.status(400).json({ message: 'Name, email, password and role are required' });
+    if (!name || !email || !password || !role || !location) return res.status(400).json({ message: 'Name, email, password, role and location are required' });
     if (!['ngo', 'donor', 'volunteer'].includes(role)) return res.status(400).json({ message: 'Invalid role' });
     if (password.length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters' });
     if (await User.findOne({ email: email.toLowerCase() })) return res.status(409).json({ message: 'Email is already registered' });
