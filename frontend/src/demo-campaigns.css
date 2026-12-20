@@ -1,0 +1,21 @@
+.demo-badge {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 1;
+  padding: 6px 9px;
+  border-radius: 20px;
+  background: #fff3df;
+  color: #825528;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.demo-notice {
+  margin: 14px 0;
+  border-left: 4px solid #d9804d;
+  background: #fff3df;
+  color: #704b2a;
+  font-size: 13px;
+  font-weight: 750;
+}

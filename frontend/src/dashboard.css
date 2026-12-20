@@ -1,0 +1,16 @@
+.avatar {
+  display: grid;
+  place-items: center;
+  text-transform: uppercase;
+}
+
+.dash-profile > div {
+  text-transform: uppercase;
+}
+
+.dash-sidebar .dash-logo {
+  box-sizing: content-box;
+  padding: 4px 13px;
+  background: #fff;
+  filter: none;
+}

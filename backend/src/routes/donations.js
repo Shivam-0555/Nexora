@@ -36,6 +36,7 @@ router.post('/', protect, authorize('donor'), async (req, res, next) => {
 
     const campaign = await Campaign.findById(campaignId);
     if (!campaign || campaign.status !== 'active') return res.status(404).json({ message: 'Active campaign not found' });
+    if (campaign.isDemo) return res.status(409).json({ message: 'Demo campaigns cannot receive pledges' });
     if (!campaign.requirements.some(r => r.itemName.toLowerCase() === normalizedItemName.toLowerCase())) return res.status(400).json({ message: 'This item is not required by the campaign' });
 
     let donation;

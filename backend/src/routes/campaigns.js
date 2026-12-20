@@ -49,7 +49,7 @@ router.post('/', protect, authorize('ngo'), upload.single('image'), async (req, 
     }
     if (new Date(req.body.endDate) < new Date(req.body.startDate)) return res.status(400).json({ message: 'End date cannot be before start date' });
     const image = req.file ? await uploadImage(req.file, 'campaigns') : '';
-    const campaign = await Campaign.create({ ...req.body, ngoId: req.user._id, requirements, image });
+    const campaign = await Campaign.create({ ...req.body, isDemo: false, ngoId: req.user._id, requirements, image });
     res.status(201).json(await serializeCampaign(await campaign.populate('ngoId', 'name location')));
   } catch (error) { next(error); }
 });

@@ -52,7 +52,23 @@ function Progress({campaign}) {
 }
 
 function CampaignCard({campaign}) {
-  return <motion.article className="campaign-card" whileHover={{y:-5}}><div className="card-image">{campaign.image?<img src={campaign.image} alt=""/>:<div className="image-fallback"><Shirt size={42}/></div>}<span className="status-pill">Active</span></div><div className="card-body"><div className="ngo-line"><span className="ngo-avatar">{campaign.ngo?.name?.[0]||'N'}</span><span>{campaign.ngo?.name||'NGO Partner'}<small><MapPin size={12}/> {campaign.location}</small></span></div><h3>{campaign.title}</h3><div className="item-tags">{campaign.requirements?.slice(0,3).map(r=><span key={r.itemName}>{r.itemName} <b>{r.quantity}</b></span>)}</div><Progress campaign={campaign}/><Link className="card-link" to={`/campaigns/${campaign._id}`}>View campaign <ArrowRight size={16}/></Link></div></motion.article>
+  return <motion.article className="campaign-card" whileHover={{y:-5}}>
+    <div className="card-image">
+      {campaign.image?<img src={campaign.image} alt=""/>:<div className="image-fallback"><Shirt size={42}/></div>}
+      <span className="status-pill">Active</span>
+      {campaign.isDemo&&<span className="demo-badge"></span>}
+    </div>
+    <div className="card-body">
+      <div className="ngo-line">
+        <span className="ngo-avatar">{campaign.isDemo?'D':campaign.ngo?.name?.[0]||'N'}</span>
+        <span><b>{campaign.isDemo?'':campaign.ngo?.name||'NGO Partner'}</b><small><MapPin size={12}/> {campaign.location}</small></span>
+      </div>
+      <h3>{campaign.title}</h3>
+      <div className="item-tags">{campaign.requirements?.slice(0,3).map(r=><span key={r.itemName}>{r.itemName} <b>{r.quantity}</b></span>)}</div>
+      <Progress campaign={campaign}/>
+      <Link className="card-link" to={`/campaigns/${campaign._id}`}>View campaign <ArrowRight size={16}/></Link>
+    </div>
+  </motion.article>
 }
 
 function HomePage() {
@@ -83,7 +99,51 @@ function CampaignDetails() {
   useEffect(()=>{api.get(`/campaigns/${id}`).then(r=>{setCampaign(r.data);setItemName(r.data.requirements?.[0]?.itemName||'')}).catch(()=>setCampaign(null))},[id])
   const pledge=async e=>{e.preventDefault();if(submittingRef.current)return;submittingRef.current=true;setSubmitting(true);setMessage(null);const pledgeData={campaignId:id,itemName,quantity:Number(quantity)};try{const previousAttempt=idempotencyKeyRef.current;const isRetry=previousAttempt&&previousAttempt.campaignId===pledgeData.campaignId&&previousAttempt.itemName===pledgeData.itemName&&previousAttempt.quantity===pledgeData.quantity;const idempotencyKey=isRetry?previousAttempt.key:window.crypto.randomUUID();idempotencyKeyRef.current={...pledgeData,key:idempotencyKey};await api.post('/donations',pledgeData,{headers:{'Idempotency-Key':idempotencyKey}});idempotencyKeyRef.current=null;setMessage({text:'Your pledge has been submitted successfully.',error:false})}catch(err){const requiresLogin=err.response?.status===401;if(requiresLogin)logout();setMessage({text:requiresLogin?'Your session has expired. Please log in again.':err.response?.data?.message||'Unable to submit pledge',error:true})}finally{submittingRef.current=false;setSubmitting(false)}}
   if(!campaign)return <main className="page"><div className="empty-card">Campaign not found.</div></main>
-  return <main className="detail-page"><div className="detail-hero">{campaign.image?<img src={campaign.image} alt=""/>:<div className="image-fallback detail-fallback"><Shirt size={64}/></div>}<div className="detail-overlay"><span className="status-pill">Active campaign</span><h1>{campaign.title}</h1><p><MapPin size={16}/> {campaign.location}</p></div></div><div className="detail-layout"><div><span className="kicker">ABOUT THIS CAMPAIGN</span><h2 className="campaign-description">{campaign.description}</h2><div className="requirements"><h3>Items needed</h3>{campaign.requirements.map(r=>{const received=campaign.received?.[r.itemName]||0;const pct=Math.min(100,Math.round(received/r.quantity*100));return <div className="requirement" key={r.itemName}><div><b>{r.itemName}</b><span>{received} received of {r.quantity}</span></div><div className="progress"><span style={{width:`${pct}%`}}/></div></div>})}</div></div><aside className="pledge-box"><h3>Pledge winter essentials</h3>{message&&<div className={`notice ${message.error?'error':''}`}>{message.text}</div>}<form onSubmit={pledge}><label>Item<select value={itemName} disabled={submitting} onChange={e=>setItemName(e.target.value)}>{campaign.requirements.map(r=><option key={r.itemName}>{r.itemName}</option>)}</select></label><label>Quantity<input type="number" min="1" value={quantity} disabled={submitting} onChange={e=>setQuantity(e.target.value)}/></label>{user?.role==='donor'?<button className="btn-primary full" disabled={submitting}>{submitting?'Submitting...':'Submit pledge'}</button>:user?<button className="btn-primary full" type="button" disabled>Donors only</button>:<button className="btn-primary full" type="button" onClick={()=>navigate('/login',{state:{from:`/campaigns/${id}`}})}>Log in to pledge</button>}</form></aside></div></main>
+  return <main className="detail-page">
+    <div className="detail-hero">
+      {campaign.image?<img src={campaign.image} alt=""/>:<div className="image-fallback detail-fallback"><Shirt size={64}/></div>}
+      <div className="detail-overlay">
+        <span className="status-pill">Active campaign</span>
+        <h1>{campaign.title}</h1>
+        <p><MapPin size={16}/> {campaign.location}</p>
+      </div>
+    </div>
+    <div className="detail-layout">
+      <div>
+        <span className="kicker">ABOUT THIS CAMPAIGN</span>
+        {campaign.isDemo&&<div className="demo-notice">DEMO DATA - This campaign is for demonstration only.</div>}
+        <h2 className="campaign-description">{campaign.description}</h2>
+        <div className="requirements">
+          <h3>Items needed</h3>
+          {campaign.requirements.map(r=>{
+            const received=campaign.received?.[r.itemName]||0
+            const pct=Math.min(100,Math.round(received/r.quantity*100))
+            return <div className="requirement" key={r.itemName}>
+              <div><b>{r.itemName}</b><span>{received} received of {r.quantity}</span></div>
+              <div className="progress"><span style={{width:`${pct}%`}}/></div>
+            </div>
+          })}
+        </div>
+      </div>
+      <aside className="pledge-box">
+        <h3>{campaign.isDemo?'Demo campaign':'Pledge winter essentials'}</h3>
+        {campaign.isDemo
+          ? <div className="notice demo-notice"> - pledges are disabled.</div>
+          : <>
+            {message&&<div className={`notice ${message.error?'error':''}`}>{message.text}</div>}
+            <form onSubmit={pledge}>
+              <label>Item<select value={itemName} disabled={submitting} onChange={e=>setItemName(e.target.value)}>{campaign.requirements.map(r=><option key={r.itemName}>{r.itemName}</option>)}</select></label>
+              <label>Quantity<input type="number" min="1" value={quantity} disabled={submitting} onChange={e=>setQuantity(e.target.value)}/></label>
+              {user?.role==='donor'
+                ? <button className="btn-primary full" disabled={submitting}>{submitting?'Submitting...':'Submit pledge'}</button>
+                : user
+                  ? <button className="btn-primary full" type="button" disabled>Donors only</button>
+                  : <button className="btn-primary full" type="button" onClick={()=>navigate('/login',{state:{from:`/campaigns/${id}`}})}>Log in to pledge</button>}
+            </form>
+          </>}
+      </aside>
+    </div>
+  </main>
 }
 
 function AuthPage({mode}) {
