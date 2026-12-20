@@ -12,3 +12,4 @@ Nexora is a donation platform that connects donors with NGOs through campaigns.
 - **Pledge Management:** NGOs can view and track incoming pledges through their dashboard.
 - **Dashboard:** Users can manage their activities through their respective dashboards.
 
+Live link----(https://nexora-psi-rouge.vercel.app/)
